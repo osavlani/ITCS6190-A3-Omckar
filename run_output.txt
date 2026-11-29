@@ -1,0 +1,123 @@
+root
+ |-- trip_id: string (nullable = true)
+ |-- driver_id: string (nullable = true)
+ |-- pickup_zone: integer (nullable = true)
+ |-- dropoff_zone: integer (nullable = true)
+ |-- pickup_ts: timestamp (nullable = true)
+ |-- dropoff_ts: timestamp (nullable = true)
+ |-- distance_km: double (nullable = true)
+ |-- fare: string (nullable = true)
+ |-- payment_type: string (nullable = true)
+
+
+=== part1 ===
++----------+--------+--------+-------+---------+
+|rows_total|bad_time|bad_fare|removed|rows_kept|
++----------+--------+--------+-------+---------+
+|100000    |1483    |1521    |3004   |96996    |
++----------+--------+--------+-------+---------+
+
+
+=== part2a ===
++----------+-------+---------------+-----+-------+
+|day       |zone_id|zone_name      |trips|revenue|
++----------+-------+---------------+-----+-------+
+|2026-09-01|1      |Uptown Center  |306  |6365.39|
+|2026-09-01|2      |First Ward     |248  |4975.47|
+|2026-09-01|3      |Fourth Ward    |250  |4948.04|
+|2026-09-01|4      |South End      |248  |4978.65|
+|2026-09-01|5      |Dilworth       |168  |3458.62|
+|2026-09-01|6      |Plaza Midwood  |146  |2898.18|
+|2026-09-01|7      |NoDa           |159  |3097.98|
+|2026-09-01|8      |University City|178  |3798.99|
+|2026-09-01|9      |Ballantyne     |110  |2088.78|
+|2026-09-01|10     |SouthPark      |161  |3211.22|
+|2026-09-01|11     |Myers Park     |104  |2069.64|
+|2026-09-01|12     |Elizabeth      |98   |1898.73|
+|2026-09-01|13     |Eastland       |72   |1359.52|
+|2026-09-01|14     |Steele Creek   |82   |1524.91|
+|2026-09-01|15     |Airport        |223  |4524.05|
+|2026-09-01|16     |Wesley Heights |93   |1832.26|
+|2026-09-01|17     |Cotswold       |43   |817.91 |
+|2026-09-01|18     |Matthews       |71   |1369.88|
+|2026-09-01|19     |Huntersville   |61   |1205.15|
+|2026-09-01|20     |Derita         |65   |1319.08|
++----------+-------+---------------+-----+-------+
+only showing top 20 rows
+
+=== part2b ===
++---------+----------+-----+
+|driver_id|day       |trips|
++---------+----------+-----+
+|D001     |2026-09-15|21   |
+|D002     |2026-09-14|20   |
+|D003     |2026-09-16|19   |
+|D004     |2026-09-04|18   |
+|D005     |2026-09-07|21   |
+|D006     |2026-09-22|24   |
+|D007     |2026-09-20|20   |
+|D008     |2026-09-24|20   |
+|D009     |2026-09-05|20   |
+|D010     |2026-09-30|20   |
+|D011     |2026-09-14|19   |
+|D012     |2026-09-07|18   |
+|D013     |2026-09-10|21   |
+|D014     |2026-09-29|19   |
+|D015     |2026-09-29|19   |
+|D016     |2026-09-03|22   |
+|D017     |2026-09-26|22   |
+|D018     |2026-09-24|23   |
+|D019     |2026-09-19|22   |
+|D020     |2026-09-07|23   |
++---------+----------+-----+
+only showing top 20 rows
+
+=== part3 ===
++-------+-----+---------+---------------+
+|borough|trips|revenue  |avg_distance_km|
++-------+-----+---------+---------------+
+|Central|41633|825480.59|5.37           |
+|South  |15656|311792.13|5.41           |
+|North  |13698|270553.73|5.35           |
+|East   |13444|265959.53|5.37           |
+|West   |12565|248843.6 |5.36           |
++-------+-----+---------+---------------+
+
+
+=== Physical plan of part 2a (DataFrame API) ===
+== Physical Plan ==
+AdaptiveSparkPlan isFinalPlan=false
++- Sort [day#17 ASC NULLS FIRST, zone_id#9 ASC NULLS FIRST], true, 0
+   +- Exchange rangepartitioning(day#17 ASC NULLS FIRST, zone_id#9 ASC NULLS FIRST, 200), ENSURE_REQUIREMENTS, [plan_id=1547]
+      +- HashAggregate(keys=[day#17, zone_id#9, zone_name#10], functions=[count(1), sum(fare#16)])
+         +- Exchange hashpartitioning(day#17, zone_id#9, zone_name#10, 200), ENSURE_REQUIREMENTS, [plan_id=1544]
+            +- HashAggregate(keys=[day#17, zone_id#9, zone_name#10], functions=[partial_count(1), partial_sum(fare#16)])
+               +- Project [fare#16, day#17, zone_id#9, zone_name#10]
+                  +- BroadcastHashJoin [pickup_zone#2], [zone_id#9], Inner, BuildRight, false, false
+                     :- Project [pickup_zone#2, try_cast(fare#7 as double) AS fare#16, cast(pickup_ts#4 as date) AS day#17]
+                     :  +- Filter (((((isnotnull(dropoff_ts#5) AND isnotnull(pickup_ts#4)) AND isnotnull(fare#7)) AND (dropoff_ts#5 > pickup_ts#4)) AND isnotnull(try_cast(fare#7 as double))) AND isnotnull(pickup_zone#2))
+                     :     +- FileScan csv [pickup_zone#2,pickup_ts#4,dropoff_ts#5,fare#7] Batched: false, DataFilters: [isnotnull(dropoff_ts#5), isnotnull(pickup_ts#4), isnotnull(fare#7), (dropoff_ts#5 > pickup_ts#4)..., Format: CSV, Location: InMemoryFileIndex(1 paths)[file:/opt/spark/work-dir/shared/input/trips.csv], PartitionFilters: [], PushedFilters: [IsNotNull(dropoff_ts), IsNotNull(pickup_ts), IsNotNull(fare), IsNotNull(pickup_zone)], ReadSchema: struct<pickup_zone:int,pickup_ts:timestamp,dropoff_ts:timestamp,fare:string>
+                     +- BroadcastExchange HashedRelationBroadcastMode(List(cast(input[0, int, false] as bigint)),false), [plan_id=1539]
+                        +- Filter isnotnull(zone_id#9)
+                           +- FileScan csv [zone_id#9,zone_name#10] Batched: false, DataFilters: [isnotnull(zone_id#9)], Format: CSV, Location: InMemoryFileIndex(1 paths)[file:/opt/spark/work-dir/shared/input/zones.csv], PartitionFilters: [], PushedFilters: [IsNotNull(zone_id)], ReadSchema: struct<zone_id:int,zone_name:string>
+
+
+
+=== Physical plan of part 3 (Spark SQL) ===
+== Physical Plan ==
+AdaptiveSparkPlan isFinalPlan=false
++- Sort [revenue#188 DESC NULLS LAST], true, 0
+   +- Exchange rangepartitioning(revenue#188 DESC NULLS LAST, 200), ENSURE_REQUIREMENTS, [plan_id=1597]
+      +- HashAggregate(keys=[borough#11], functions=[count(1), sum(fare#16), avg(distance_km#6)])
+         +- Exchange hashpartitioning(borough#11, 200), ENSURE_REQUIREMENTS, [plan_id=1594]
+            +- HashAggregate(keys=[borough#11], functions=[partial_count(1), partial_sum(fare#16), partial_avg(distance_km#6)])
+               +- Project [distance_km#6, fare#16, borough#11]
+                  +- BroadcastHashJoin [pickup_zone#2], [zone_id#9], Inner, BuildRight, false, false
+                     :- Project [pickup_zone#2, distance_km#6, try_cast(fare#7 as double) AS fare#16]
+                     :  +- Filter (((((isnotnull(dropoff_ts#5) AND isnotnull(pickup_ts#4)) AND isnotnull(fare#7)) AND (dropoff_ts#5 > pickup_ts#4)) AND isnotnull(try_cast(fare#7 as double))) AND isnotnull(pickup_zone#2))
+                     :     +- FileScan csv [pickup_zone#2,pickup_ts#4,dropoff_ts#5,distance_km#6,fare#7] Batched: false, DataFilters: [isnotnull(dropoff_ts#5), isnotnull(pickup_ts#4), isnotnull(fare#7), (dropoff_ts#5 > pickup_ts#4)..., Format: CSV, Location: InMemoryFileIndex(1 paths)[file:/opt/spark/work-dir/shared/input/trips.csv], PartitionFilters: [], PushedFilters: [IsNotNull(dropoff_ts), IsNotNull(pickup_ts), IsNotNull(fare), IsNotNull(pickup_zone)], ReadSchema: struct<pickup_zone:int,pickup_ts:timestamp,dropoff_ts:timestamp,distance_km:double,fare:string>
+                     +- BroadcastExchange HashedRelationBroadcastMode(List(cast(input[0, int, false] as bigint)),false), [plan_id=1589]
+                        +- Filter isnotnull(zone_id#9)
+                           +- FileScan csv [zone_id#9,borough#11] Batched: false, DataFilters: [isnotnull(zone_id#9)], Format: CSV, Location: InMemoryFileIndex(1 paths)[file:/opt/spark/work-dir/shared/input/zones.csv], PartitionFilters: [], PushedFilters: [IsNotNull(zone_id)], ReadSchema: struct<zone_id:int,borough:string>
+
+

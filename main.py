@@ -70,8 +70,24 @@ def part1_clean(raw):
     DataFrame: rows_total, bad_time, bad_fare, removed, rows_kept.
     A row that breaks both rules counts in both bad_time and bad_fare, but once in removed.
     """
-    # TODO
-    return None, None
+    flagged = (raw.withColumn("fare_num", col("fare").try_cast("double"))
+                  .withColumn("bad_time", col("dropoff_ts") <= col("pickup_ts"))
+                  .withColumn("bad_fare", col("fare_num").isNull()))
+    clean = (flagged.filter(~col("bad_time") & ~col("bad_fare"))
+                    .withColumn("fare", col("fare_num"))
+                    .withColumn("day", to_date("pickup_ts"))
+                    .withColumn("duration_min",
+                                (col("dropoff_ts").cast("long") - col("pickup_ts").cast("long")) / 60)
+                    .select("trip_id", "driver_id", "pickup_zone", "dropoff_zone", "pickup_ts",
+                            "dropoff_ts", "distance_km", "fare", "payment_type", "day",
+                            "duration_min"))
+    clean.write.mode("overwrite").parquet(f"{out_dir}/clean_trips")
+    counts = (flagged.agg(count("*").alias("rows_total"),
+                          ssum(col("bad_time").cast("int")).alias("bad_time"),
+                          ssum(col("bad_fare").cast("int")).alias("bad_fare"),
+                          ssum((col("bad_time") | col("bad_fare")).cast("int")).alias("removed"))
+                     .withColumn("rows_kept", col("rows_total") - col("removed")))
+    return clean, counts
 
 
 # ---------------------------------------------------------------- Part 2a: zone revenue per day
@@ -81,8 +97,11 @@ def part2a_zone_revenue(clean, zones):
     Columns: day, zone_id, zone_name, trips, revenue (sum of fares, 2 decimals).
     One row per (day, zone) with at least one trip. Ordered by day, then zone_id.
     """
-    # TODO
-    return None
+    return (clean.join(zones, clean["pickup_zone"] == zones["zone_id"])
+                 .groupBy("day", "zone_id", "zone_name")
+                 .agg(count("*").alias("trips"),
+                      sround(ssum("fare"), 2).alias("revenue"))
+                 .orderBy("day", "zone_id"))
 
 
 # ---------------------------------------------------------------- Part 2b: driver busiest day
@@ -93,8 +112,12 @@ def part2b_driver_busiest_day(clean):
     Ties: the earliest day. Hint: count per (driver, day), then row_number over a window
     partitioned by driver and ordered by trips descending, day ascending.
     """
-    # TODO
-    return None
+    per_day = clean.groupBy("driver_id", "day").agg(count("*").alias("trips"))
+    by_trips = Window.partitionBy("driver_id").orderBy(desc("trips"), "day")
+    return (per_day.withColumn("rn", row_number().over(by_trips))
+                   .filter(col("rn") == 1)
+                   .select("driver_id", "day", "trips")
+                   .orderBy("driver_id"))
 
 
 # ---------------------------------------------------------------- Part 3: Spark SQL
@@ -107,8 +130,18 @@ def part3_borough_sql(clean, zones):
     Then call .explain() on this result and on part 2a's result and compare the plans in
     your report.
     """
-    # TODO
-    return None
+    clean.createOrReplaceTempView("trips")
+    zones.createOrReplaceTempView("zones")
+    return spark.sql("""
+        SELECT z.borough,
+               COUNT(*) AS trips,
+               ROUND(SUM(t.fare), 2) AS revenue,
+               ROUND(AVG(t.distance_km), 2) AS avg_distance_km
+        FROM trips t
+        JOIN zones z ON t.pickup_zone = z.zone_id
+        GROUP BY z.borough
+        ORDER BY revenue DESC
+    """)
 
 
 clean, counts = part1_clean(raw)
